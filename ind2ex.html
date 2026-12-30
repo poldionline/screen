@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>BildFunk</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#000;color:#f1f5f9;font:15px system-ui,sans-serif;overscroll-behavior:none}
+#stage{position:fixed;inset:0;touch-action:none}
+video{width:100%;height:100%;object-fit:contain;pointer-events:none}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center;padding:24px;background:#0f172a}
+#msg h1{font-size:34px}
+button,select{font:inherit;color:#fff;background:#334155;border:0;border-radius:10px;padding:11px 13px;min-height:44px}
+button.on,button.main{background:#2563eb}
+#fab{position:fixed;top:calc(8px + env(safe-area-inset-top));right:10px;opacity:.6;font-size:20px;z-index:3}
+#bar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:3;background:rgba(15,23,42,.95);border-radius:16px;padding:10px;max-height:70%;overflow:auto;touch-action:pan-y}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:5px 0}
+.row span{width:96px;color:#94a3b8}
+body.multi #stage{top:calc(50px + env(safe-area-inset-top))}
+#tabs{position:fixed;top:calc(6px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:3;display:flex;gap:4px;padding:4px;border-radius:14px;background:rgba(15,23,42,.85);opacity:.75;white-space:nowrap}
+#tabs button{min-height:36px;padding:6px 12px}
+#keys{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;gap:5px;padding:6px;overflow-x:auto;background:#0f172a;touch-action:pan-x}
+#keys button{flex:0 0 auto;min-width:48px}
+#note{color:#fbbf24}
+#kb{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;-webkit-user-select:text;user-select:text}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="stage"><video id="video" autoplay muted playsinline></video></div>
+<textarea id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+
+<div id="msg">
+  <h1>📺 BildFunk</h1>
+  <p id="status">Starte …</p>
+  <button id="retry" class="main" hidden>Erneut verbinden</button>
+</div>
+
+<button id="fab" hidden aria-label="Menü">☰</button>
+<nav id="tabs" hidden></nav>
+<div id="keys" hidden>
+  <button data-key="esc">Esc</button><button data-key="tab">Tab</button>
+  <button data-mod="ctrl">Strg</button><button data-mod="shift">⇧</button>
+  <button data-mod="alt">Alt</button><button data-mod="win">⊞</button>
+  <button data-key="left">←</button><button data-key="up">↑</button>
+  <button data-key="down">↓</button><button data-key="right">→</button>
+  <button data-key="delete">Entf</button><button data-key="home">Pos1</button>
+  <button data-key="end">Ende</button><button data-key="f5">F5</button>
+  <button data-key="f11">F11</button><button id="kbclose">⌨ ✕</button>
+</div>
+<div id="bar" hidden>
+  <div class="row"><span>Bildschirme</span>
+    <button data-screens="1">1 Bildschirm</button>
+    <button data-screens="2">2 Bildschirme</button>
+    <button data-screens="3">3 Bildschirme</button>
+    <button data-keys="win,shift,right">Fenster → nächster Bildschirm</button>
+  </div>
+  <div class="row" id="note"></div>
+  <div class="row"><span>Finger</span>
+    <button data-mode="touch">Touch</button>
+    <button data-mode="mouse">Maus</button>
+    <button data-mode="off">Aus (nur Stift)</button>
+  </div>
+  <div class="row"><span>Stift</span>
+    <button id="eraser">Radierer</button>
+    <button data-keys="ctrl,z">↶ Rückgängig</button>
+    <button data-keys="ctrl,y">↷ Wiederholen</button>
+  </div>
+  <div class="row"><span>Windows</span>
+    <button data-keys="win">⊞ Start</button>
+    <button data-keys="alt,tab">Alt+Tab</button>
+    <button data-keys="win,tab">Aufgaben</button>
+    <button data-keys="win,d">Desktop</button>
+    <button data-keys="ctrl,c">Kopieren</button>
+    <button data-keys="ctrl,v">Einfügen</button>
+    <button data-keys="esc">Esc</button>
+  </div>
+  <div class="row"><span>Mehr</span>
+    <button id="keyboard">⌨ Tastatur</button>
+    <button id="cmd">⌘ = Strg</button>
+    <button id="full">⛶ Vollbild</button>
+    <button id="close">Menü schließen</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const video = $("video"), stage = $("stage");
+const params = new URLSearchParams(location.hash.slice(1));
+const store = {
+  get(k){ try { return localStorage.getItem(k) } catch { return null } },
+  set(k,v){ try { localStorage.setItem(k,v) } catch {} }
+};
+// Code merken, damit auch das Home-Bildschirm-Symbol funktioniert
+if (params.get("r")) store.set("bildfunk", location.hash.slice(1));
+const saved = params.get("r") ? params : new URLSearchParams(store.get("bildfunk") || "");
+const room = saved.get("r"), secret = saved.get("k");
+const broker = saved.get("b") || "wss://broker.emqx.io:8084/mqtt";
+
+let pc, channel, client, timer, frameTimer, useH264 = true;
+let fingerMode = store.get("finger") || "touch", eraser = false;
+
+function status(text, retry){
+  $("status").textContent = text;
+  $("msg").hidden = false;
+  $("retry").hidden = !retry;
+}
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c => c.charCodeAt(0));
+const aesKey = () => crypto.subtle.importKey("raw", unb64(secret), "AES-GCM", false, ["encrypt","decrypt"]);
+
+async function seal(data){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv}, await aesKey(), enc.encode(JSON.stringify(data))));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct,12);
+  return b64(out);
+}
+async function unseal(text){
+  const raw = unb64(text);
+  return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:raw.slice(0,12)}, await aesKey(), raw.slice(12))));
+}
+
+function cleanup(){
+  clearTimeout(timer); clearTimeout(frameTimer);
+  if (client) client.end(true);
+  if (pc) pc.close();
+  pc = channel = client = null;
+}
+function fail(text){
+  cleanup();
+  $("fab").hidden = $("bar").hidden = $("tabs").hidden = $("keys").hidden = true;
+  document.body.classList.remove("multi");
+  status(text, true);
+}
+
+async function connect(){
+  cleanup();
+  if (!room || !secret) return status("Bitte scanne den QR-Code, den BildFunk auf deinem PC anzeigt.");
+  if (!window.mqtt) return status("Verbindungsbaustein nicht geladen. Internet prüfen und Seite neu laden.");
+  status("Verbinde mit deinem PC …");
+  const peer = pc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+  const transceiver = peer.addTransceiver("video", {direction:"recvonly"});
+  const caps = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities("video");
+  if (caps && transceiver.setCodecPreferences){
+    const want = useH264 ? "video/H264" : "video/VP8";
+    const list = [...caps.codecs].sort((a,b) => (b.mimeType === want) - (a.mimeType === want));
+    try { transceiver.setCodecPreferences(list) } catch {}
+  }
+  channel = peer.createDataChannel("input");
+  channel.onmessage = e => showInfo(JSON.parse(e.data));
+  channel.onopen = () => {
+    $("fab").hidden = false;
+    send({t:"hello", aspect: Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight)});
+  };
+  peer.ontrack = e => {
+    const r = e.receiver;
+    if ("jitterBufferTarget" in r) r.jitterBufferTarget = 0;
+    if ("playoutDelayHint" in r) r.playoutDelayHint = 0;
+    video.srcObject = new MediaStream([e.track]);
+    video.play().catch(() => {});
+  };
+  peer.onconnectionstatechange = () => {
+    if (peer !== pc) return;
+    if (peer.connectionState === "connected"){
+      clearTimeout(timer);
+      if (client) client.end(true);
+      // Falls kein Bild kommt: zweiten Video-Codec probieren
+      frameTimer = setTimeout(() => { if (!video.videoWidth){ useH264 = !useH264; connect(); } }, 7000);
+    }
+    if (["failed","disconnected"].includes(peer.connectionState)){
+      fail("Verbindung getrennt – neuer Versuch …");
+      timer = setTimeout(connect, 3000);
+    }
+  };
+
+  await peer.setLocalDescription(await peer.createOffer());
+  await new Promise(done => {
+    if (peer.iceGatheringState === "complete") return done();
+    peer.addEventListener("icegatheringstatechange", () => peer.iceGatheringState === "complete" && done());
+    setTimeout(done, 2500);
+  });
+  if (peer !== pc) return;
+
+  const id = b64(crypto.getRandomValues(new Uint8Array(9)));
+  const mq = client = mqtt.connect(broker, {reconnectPeriod:3000});
+  mq.on("message", async (topic, payload) => {
+    try {
+      const data = await unseal(payload.toString());
+      if (peer === pc && peer.signalingState === "have-local-offer")
+        await peer.setRemoteDescription({type:"answer", sdp:data.sdp});
+    } catch (err) { console.warn(err) }
+  });
+  mq.on("connect", () => mq.subscribe(`bildfunk/${room}/c/${id}`, async () => {
+    mq.publish(`bildfunk/${room}/host`, await seal({id, sdp:peer.localDescription.sdp}));
+  }));
+  timer = setTimeout(() => fail("Der PC antwortet nicht. Läuft BildFunk? Sind beide im selben WLAN?"), 20000);
+}
+video.addEventListener("loadeddata", () => { $("msg").hidden = true; });
+$("retry").onclick = connect;
+// Nach dem Entsperren des iPads von selbst neu verbinden
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && room && (!pc || ["failed","disconnected","closed"].includes(pc.connectionState))) connect();
+});
+addEventListener("hashchange", () => location.reload());
+
+const send = data => { if (channel && channel.readyState === "open") channel.send(JSON.stringify(data)); };
+
+function showInfo(info){
+  if (info.t !== "info") return;
+  const count = info.monitors.length;
+  const tabs = info.monitors.map((m,i) => [i+1, `${i+1} · ${m.virtual ? "Neu" : "PC"}`]);
+  if (count > 1) tabs.push([0, "Alle"]);
+  $("tabs").replaceChildren(...tabs.map(([n,text]) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.className = info.active === n ? "on" : "";
+    b.onclick = () => send({t:"monitor", n});
+    return b;
+  }));
+  $("tabs").hidden = count < 2;
+  document.body.classList.toggle("multi", count > 1);
+  document.querySelectorAll("[data-screens]").forEach(b => b.classList.toggle("on", +b.dataset.screens === info.screens));
+  $("note").textContent = info.note || "";
+}
+
+/* ---------- Eingaben ---------- */
+// Position im Bild (0..1), schwarze Ränder werden herausgerechnet
+function pos(e){
+  const box = stage.getBoundingClientRect();
+  const vw = video.videoWidth || 16, vh = video.videoHeight || 9;
+  const scale = Math.min(box.width / vw, box.height / vh);
+  const w = vw * scale, h = vh * scale;
+  const x = (e.clientX - box.left - (box.width - w) / 2) / w;
+  const y = (e.clientY - box.top - (box.height - h) / 2) / h;
+  const clamp = v => Math.round(Math.min(1, Math.max(0, v)) * 1e5) / 1e5;
+  return {x:clamp(x), y:clamp(y), inside: x >= 0 && x <= 1 && y >= 0 && y <= 1};
+}
+
+let penDown = false, lastPen = 0;
+const fingers = new Map();
+let gesture = null;
+
+function pen(e, a){
+  const p = pos(e);
+  if (a === "down" && !p.inside) return;
+  lastPen = performance.now();
+  send({t:"pen", a, x:p.x, y:p.y, c:penDown, p:e.pressure, tx:e.tiltX||0, ty:e.tiltY||0,
+        e: eraser || !!(e.buttons & 32), b: !!(e.buttons & 2)});
+}
+
+function mouseFinger(e, type){
+  const p = pos(e);
+  if (type === "down"){
+    if (!p.inside) return;
+    fingers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (fingers.size === 1){
+      gesture = {start:p, sx:e.clientX, sy:e.clientY, drag:false, done:false};
+      const g = gesture;
+      g.hold = setTimeout(() => {            // lange drücken = Rechtsklick
+        g.done = true;
+        send({t:"mouse", a:"click", button:"right", x:p.x, y:p.y});
+      }, 550);
+    } else if (gesture){                     // zweiter Finger = scrollen
+      clearTimeout(gesture.hold);
+      if (gesture.drag) send({t:"mouse", a:"up"});
+      gesture.drag = false; gesture.done = true; gesture.scroll = true;
+    }
+    return;
+  }
+  const old = fingers.get(e.pointerId);
+  if (!old || !gesture) return;
+  if (type === "move"){
+    if (gesture.scroll){
+      send({t:"mouse", a:"scroll", x:p.x, y:p.y,
+            dy:Math.round((e.clientY - old.y) * 3), dx:Math.round((old.x - e.clientX) * 3)});
+    } else if (!gesture.done){
+      if (!gesture.drag && Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) > 8){
+        clearTimeout(gesture.hold); gesture.drag = true;
+        send({t:"mouse", a:"down", x:gesture.start.x, y:gesture.start.y});
+      }
+      if (gesture.drag) send({t:"mouse", a:"move", x:p.x, y:p.y});
+    }
+    fingers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  } else {
+    fingers.delete(e.pointerId);
+    clearTimeout(gesture.hold);
+    if (gesture.drag) send({t:"mouse", a:"up", x:p.x, y:p.y});
+    else if (!gesture.done && type === "up") send({t:"mouse", a:"click", x:p.x, y:p.y});
+    gesture.drag = false; gesture.done = true;
+  }
+}
+
+function handle(e, type){
+  e.preventDefault();
+  if (type === "down"){
+    $("bar").hidden = true;
+    try { stage.setPointerCapture(e.pointerId) } catch {}
+  }
+  if (e.pointerType === "pen"){
+    if (type === "down"){ if (!pos(e).inside) return; penDown = true; }
+    if (type === "up" || type === "cancel") penDown = false;
+    const list = type === "move" && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    (list.length ? list : [e]).forEach(ev => pen(ev, type));
+    return;
+  }
+  if (e.pointerType === "mouse"){
+    const p = pos(e), button = e.button === 2 ? "right" : "left";
+    if (type === "down" && p.inside) send({t:"mouse", a:"down", button, x:p.x, y:p.y});
+    else if (type === "move") send({t:"mouse", a:"move", x:p.x, y:p.y});
+    else if (type === "up" || type === "cancel") send({t:"mouse", a:"up", button, x:p.x, y:p.y});
+    return;
+  }
+  // Handballen ignorieren, solange der Stift schreibt
+  if (type === "down" && (penDown || performance.now() - lastPen < 500)) return;
+  if (fingerMode === "mouse") return mouseFinger(e, type);
+  if (fingerMode !== "touch") return;
+  const p = pos(e);
+  if (type === "down"){ if (!p.inside) return; fingers.set(e.pointerId, true); }
+  if (!fingers.has(e.pointerId)) return;
+  send({t:"touch", a:type, id:e.pointerId, x:p.x, y:p.y});
+  if (type === "up" || type === "cancel") fingers.delete(e.pointerId);
+}
+for (const [name,type] of [["pointerdown","down"],["pointermove","move"],["pointerup","up"],["pointercancel","cancel"]])
+  stage.addEventListener(name, e => handle(e, type));
+stage.addEventListener("pointerleave", e => { if (e.pointerType === "pen" && !penDown) pen(e, "leave"); });
+stage.addEventListener("wheel", e => { e.preventDefault(); const p = pos(e);
+  send({t:"mouse", a:"scroll", x:p.x, y:p.y, dy:-e.deltaY, dx:e.deltaX}); }, {passive:false});
+for (const name of ["contextmenu","gesturestart","dblclick","selectstart"])
+  document.addEventListener(name, e => e.preventDefault());
+stage.addEventListener("touchstart", e => e.preventDefault(), {passive:false});
+stage.addEventListener("touchmove", e => e.preventDefault(), {passive:false});
+
+/* ---------- Menü ---------- */
+$("fab").onclick = () => { $("bar").hidden = !$("bar").hidden; };
+$("close").onclick = () => { $("bar").hidden = true; };
+document.querySelectorAll("[data-keys]").forEach(b => b.onclick = () => send({t:"keys", keys:b.dataset.keys.split(",")}));
+document.querySelectorAll("[data-screens]").forEach(b => b.onclick = () => {
+  $("note").textContent = "Stelle um …";
+  send({t:"screens", n:+b.dataset.screens});
+});
+const modes = document.querySelectorAll("[data-mode]");
+const mark = () => modes.forEach(b => b.classList.toggle("on", b.dataset.mode === fingerMode));
+modes.forEach(b => b.onclick = () => { fingerMode = b.dataset.mode; fingers.clear(); store.set("finger", fingerMode); mark(); });
+mark();
+$("eraser").onclick = () => { eraser = !eraser; $("eraser").classList.toggle("on", eraser); };
+$("full").onclick = () => {
+  const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (document.fullscreenElement || document.webkitFullscreenElement)
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else if (req) req.call(el);
+};
+
+/* ---------- Tastatur ---------- */
+const kb = $("kb"), PAD = "     ";
+let before = PAD, cmdIsCtrl = store.get("cmd") !== "win";
+const sticky = new Set();           // angetippte Strg/Alt/... gelten für die nächste Taste
+const NAMED = {Enter:"enter", Escape:"esc", Tab:"tab", Backspace:"backspace", Delete:"delete",
+  ArrowLeft:"left", ArrowRight:"right", ArrowUp:"up", ArrowDown:"down", Home:"home", End:"end",
+  PageUp:"pageup", PageDown:"pagedown", Insert:"insert", " ":"space"};
+const keyName = key => NAMED[key] || (/^F([1-9]|1[0-2])$/.test(key) ? key.toLowerCase()
+  : /^[a-z0-9]$/i.test(key) ? key.toLowerCase()
+  : {"+":"plus", "-":"minus", ",":"comma", ".":"period"}[key]);
+
+function markSticky(){
+  document.querySelectorAll("[data-mod]").forEach(b => b.classList.toggle("on", sticky.has(b.dataset.mod)));
+}
+function press(name, mods = []){
+  send({t:"keys", keys:[...new Set([...sticky, ...mods]), name]});
+  sticky.clear(); markSticky();
+}
+function type(text){
+  const name = sticky.size && text.length === 1 && keyName(text);
+  if (name) press(name); else send({t:"text", text});
+}
+
+// Echte Tastatur (Magic Keyboard, Bluetooth) und Bildschirmtastatur
+document.addEventListener("keydown", e => {
+  if (!channel || e.isComposing || ["Shift","Control","Alt","Meta","CapsLock","Dead","Unidentified","Process"].includes(e.key)) return;
+  const mods = [];
+  if (e.ctrlKey) mods.push("ctrl");
+  if (e.metaKey) mods.push(cmdIsCtrl ? "ctrl" : "win");
+  const printable = e.key.length === 1;
+  // Wahltaste erzeugt Zeichen wie @ oder € – dann nur das Zeichen senden
+  if (e.altKey && !(printable && !/^[a-z0-9]$/i.test(e.key))) mods.push("alt");
+  if (e.shiftKey && (!printable || mods.length)) mods.push("shift");
+  let name = keyName(e.key);
+  if (e.altKey && mods.includes("alt") && /^Key[A-Z]$|^Digit\d$/.test(e.code)) name = e.code.slice(-1).toLowerCase();
+  if (printable && !mods.length && !sticky.size) send({t:"text", text:e.key});
+  else if (name) press(name, mods);
+  else return;
+  e.preventDefault();
+});
+
+const resetKb = () => { kb.value = before = PAD; kb.setSelectionRange(PAD.length, PAD.length); };
+const placeKeys = () => {
+  const v = window.visualViewport;
+  if (v) $("keys").style.bottom = Math.max(0, innerHeight - v.height - v.offsetTop) + "px";
+};
+window.visualViewport?.addEventListener("resize", placeKeys);
+window.visualViewport?.addEventListener("scroll", placeKeys);
+$("keyboard").onclick = () => { $("bar").hidden = true; $("keys").hidden = false; kb.focus(); resetKb(); placeKeys(); };
+$("kbclose").onclick = () => { $("keys").hidden = true; sticky.clear(); markSticky(); kb.blur(); };
+// Zusatztasten dürfen die Bildschirmtastatur nicht schließen
+$("keys").addEventListener("mousedown", e => e.preventDefault());
+document.querySelectorAll("[data-key]").forEach(b => b.onclick = () => press(b.dataset.key));
+document.querySelectorAll("[data-mod]").forEach(b => b.onclick = () => {
+  sticky.has(b.dataset.mod) ? sticky.delete(b.dataset.mod) : sticky.add(b.dataset.mod);
+  markSticky();
+});
+const markCmd = () => $("cmd").textContent = cmdIsCtrl ? "⌘ = Strg" : "⌘ = ⊞ Windows";
+$("cmd").onclick = () => { cmdIsCtrl = !cmdIsCtrl; store.set("cmd", cmdIsCtrl ? "ctrl" : "win"); markCmd(); };
+markCmd();
+// Was nicht als einzelne Taste ankommt (Autokorrektur, Diktat, Akzente)
+kb.addEventListener("input", e => {
+  if (e.isComposing) return;
+  const now = kb.value;
+  let i = 0;
+  while (i < before.length && i < now.length && before[i] === now[i]) i++;
+  for (let n = before.length - i; n > 0; n--) press("backspace");
+  if (now.length > i) type(now.slice(i));
+  before = now;
+  if (now.length < 2 || now.length > 200) resetKb();
+});
+kb.addEventListener("compositionend", () => kb.dispatchEvent(new Event("input")));
+
+document.addEventListener("click", e => { if (e.target.tagName === "BUTTON") e.target.blur(); });
+connect();
+</script>
+</body>
+</html>
