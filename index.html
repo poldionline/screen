@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>BildFunk V3.1.0</title>
+<title>BildFunk v3.34.2</title>
 <style>
 :root{--bg:#0e1621;--panel:#17222f;--key:#223142;--line:#2e4156;--text:#eef3f7;--muted:#93a7ba;--accent:#ffb224;--ink:#1b1200;color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -23,6 +23,12 @@ button.on,button.main{background:var(--accent);border-color:var(--accent);color:
 .far{animation-delay:.35s}
 @keyframes wave{0%,100%{opacity:.15}45%{opacity:1}}
 #msg:has(#retry:not([hidden])) .wave{animation:none;opacity:.15}
+#msg{overflow:auto;justify-content:safe center;touch-action:pan-y}
+#msg>*{flex-shrink:0}
+#pair,#verify{display:flex;flex-direction:column;gap:12px;width:min(320px,100%)}
+#code{font:600 24px ui-monospace,monospace;text-align:center;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);-webkit-user-select:text;user-select:text}
+#cam{width:min(320px,100%);height:auto;aspect-ratio:1;object-fit:cover;border-radius:18px;border:2px solid var(--accent)}
+#sas{font-size:44px;letter-spacing:.12em}
 #retry{min-width:220px;min-height:52px;border-radius:26px}
 #fab{position:fixed;top:calc(6px + env(safe-area-inset-top));right:10px;opacity:.75;font-size:20px;width:46px;border-radius:50%;padding:0;z-index:3}
 #bar{position:fixed;left:8px;right:8px;margin:auto;max-width:760px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:3;background:rgba(23,34,47,.94);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:22px;padding:4px 16px 12px;max-height:70%;overflow:auto;touch-action:pan-y;box-shadow:0 18px 50px #0009}
@@ -54,6 +60,18 @@ body.multi #stage{top:calc(56px + env(safe-area-inset-top))}
   <h1>BildFunk</h1>
   <p id="status">Starte …</p>
   <button id="retry" class="main" hidden>Erneut verbinden</button>
+  <button id="other" hidden>Gerät neu koppeln</button>
+  <div id="pair" hidden>
+    <button id="scan" class="main">QR-Code scannen</button>
+    <video id="cam" playsinline muted hidden></video>
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="0000 0000 0000" aria-label="12-stelliger Code">
+    <button id="usecode">Mit Code verbinden</button>
+  </div>
+  <div id="verify" hidden>
+    <strong id="sas"></strong>
+    <button id="match" class="main">Zahl stimmt mit dem PC überein</button>
+    <button id="abort">Abbrechen</button>
+  </div>
 </div>
 
 <button id="fab" hidden aria-label="Menü">☰</button>
@@ -102,7 +120,8 @@ body.multi #stage{top:calc(56px + env(safe-area-inset-top))}
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" integrity="sha384-u4uqeACkFcoKl57rBQJHVGDd1pqhW4w8X3WjTu1ZksPdxoLqdt34jpoNkJisE25W" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -112,11 +131,10 @@ const store = {
   get(k){ try { return localStorage.getItem(k) } catch { return null } },
   set(k,v){ try { localStorage.setItem(k,v) } catch {} }
 };
-// Code merken, damit auch das Home-Bildschirm-Symbol funktioniert
-if (params.get("r")) store.set("bildfunk", location.hash.slice(1));
-const saved = params.get("r") ? params : new URLSearchParams(store.get("bildfunk") || "");
+// Zugangsdaten kommen nur noch über eine freigegebene Kopplung, nie aus dem Link
+const saved = new URLSearchParams(store.get("bildfunk") || "");
 const room = saved.get("r"), secret = saved.get("k");
-const broker = saved.get("b") || "wss://broker.emqx.io:8084/mqtt";
+let broker = saved.get("b") || "wss://broker.emqx.io:8084/mqtt";
 
 let pc, channel, client, timer, frameTimer, useH264 = true;
 let fingerMode = store.get("finger") || "touch", eraser = false;
@@ -125,6 +143,8 @@ function status(text, retry){
   $("status").textContent = text;
   $("msg").hidden = false;
   $("retry").hidden = !retry;
+  $("other").hidden = !retry;
+  $("pair").hidden = $("verify").hidden = true;
 }
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
@@ -157,7 +177,7 @@ function fail(text){
 
 async function connect(){
   cleanup();
-  if (!room || !secret) return status("Bitte scanne den QR-Code, den BildFunk auf deinem PC anzeigt.");
+  if (!room || !secret) return showPair();
   if (!window.mqtt) return status("Verbindungsbaustein nicht geladen. Internet prüfen und Seite neu laden.");
   status("Verbinde mit deinem PC …");
   const peer = pc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
@@ -225,6 +245,8 @@ addEventListener("hashchange", () => location.reload());
 const send = data => { if (channel && channel.readyState === "open") channel.send(JSON.stringify(data)); };
 
 function showInfo(info){
+  // PC-App wurde beendet: alte Zugangsdaten vergessen, neu koppeln
+  if (info.t === "bye"){ store.set("bildfunk", ""); return location.reload(); }
   if (info.t !== "info") return;
   const count = info.monitors.length;
   const tabs = info.monitors.map((m,i) => [i+1, `Bildschirm ${i+1}`]);
@@ -239,6 +261,132 @@ function showInfo(info){
   $("tabs").hidden = count < 2;
   document.body.classList.toggle("multi", count > 1);
 }
+
+/* ---------- Koppeln ---------- */
+let stream = null, pairing = null;
+function showPair(text){
+  stopScan();
+  status(text || "Scanne den QR-Code am PC oder tippe den Einmal-Code ein.");
+  $("pair").hidden = false;
+}
+function adopt(r, k, b){
+  const data = new URLSearchParams({r, k});
+  if (b) data.set("b", b);
+  store.set("bildfunk", data.toString());
+  history.replaceState(null, "", location.pathname + location.search);
+  location.reload();
+}
+function stopScan(){
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+  $("cam").hidden = true;
+  $("scan").textContent = "QR-Code scannen";
+}
+async function scan(){
+  if (stream) return stopScan();
+  if (!window.jsQR) return showPair("Scanner nicht geladen. Internet prüfen und Seite neu laden.");
+  try { stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}}); }
+  catch { return showPair("Kein Kamerazugriff. Erlaube die Kamera oder nutze den Code."); }
+  const cam = $("cam"), canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", {willReadFrequently:true});
+  cam.srcObject = stream; cam.hidden = false; cam.play().catch(() => {});
+  $("scan").textContent = "Scannen abbrechen";
+  const tick = () => {
+    if (!stream) return;
+    if (cam.videoWidth){
+      canvas.width = cam.videoWidth; canvas.height = cam.videoHeight;
+      ctx.drawImage(cam, 0, 0);
+      const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+      if (found){
+        const q = new URLSearchParams(found.data.split("#")[1] || "");
+        const c = q.get("c"), b = q.get("b");
+        if (/^\d{12}$/.test(c)){
+          stopScan(); return pairWithCode(c, b);
+        }
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+const join = (...parts) => { const out = []; parts.forEach(p => out.push(...p)); return new Uint8Array(out); };
+const sha = async data => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+const gcm = key => crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt","decrypt"]);
+async function open(key, text){
+  const raw = unb64(text);
+  return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:raw.slice(0,12)}, await gcm(key), raw.slice(12))));
+}
+async function lock(key, data){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM",iv}, await gcm(key), enc.encode(JSON.stringify(data)));
+  return b64(join(iv, new Uint8Array(ct)));
+}
+function stopPair(text){
+  if (!pairing) return;
+  clearTimeout(pairing.timer); pairing.mq?.end(true); pairing = null;
+  showPair(text);
+}
+async function pairWithCode(input, server){
+  const code = input.replace(/\D/g, "");
+  if (server && server.startsWith("wss://")) broker = server;
+  cleanup();
+  if (code.length !== 12) return showPair("Der Code hat 12 Ziffern.");
+  if (!window.mqtt) return showPair("Verbindungsbaustein nicht geladen. Seite neu laden.");
+  stopScan(); $("code").value = "";
+  status("Suche deinen PC …");
+  const me = pairing = {};
+  me.timer = setTimeout(() => stopPair("Keine Antwort. Erzeuge am PC einen neuen Code."), 30000);
+  const base = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]);
+  const d = new Uint8Array(await crypto.subtle.deriveBits(
+    {name:"PBKDF2", hash:"SHA-256", salt:enc.encode("bildfunk-pair-v1"), iterations:600000}, base, 384));
+  const topic = "bildfunk/p/" + Array.from(d.slice(0,16), x => x.toString(16).padStart(2,"0")).join("");
+  const key = d.slice(16), id = b64(crypto.getRandomValues(new Uint8Array(9)));
+  const ec = {name:"ECDH", namedCurve:"P-256"};
+  const own = await crypto.subtle.generateKey(ec, false, ["deriveBits"]);
+  const pub = new Uint8Array(await crypto.subtle.exportKey("raw", own.publicKey));
+  if (pairing !== me) return;
+  const mq = me.mq = mqtt.connect(broker);
+  const put = async data => mq.publish(topic + "/host", await lock(key, data));
+  let grantKey, grant, confirmed = false;
+  const finish = async () => {
+    if (!grant || !confirmed || pairing !== me) return;
+    const access = await open(grantKey, grant);
+    clearTimeout(me.timer); mq.end(true);
+    adopt(access.r, access.k, broker);
+  };
+  mq.on("connect", () => mq.subscribe(`${topic}/${id}`, async () => put({step:1, id, commit:b64(await sha(pub))})));
+  mq.on("message", async (_, payload) => {
+    try {
+      const msg = await open(key, payload.toString());
+      if (pairing !== me) return;
+      if (msg.step === 2 && !grantKey){
+        const other = unb64(msg.pub);
+        const peerKey = await crypto.subtle.importKey("raw", other, ec, false, []);
+        const shared = new Uint8Array(await crypto.subtle.deriveBits({name:"ECDH", public:peerKey}, own.privateKey, 256));
+        const both = join(shared, pub, other);
+        grantKey = await sha(join(enc.encode("key"), both));
+        const n = new DataView((await sha(join(enc.encode("sas"), both))).buffer).getUint32(0) % 1000000;
+        await put({step:3, id, pub:b64(pub)});
+        status("Vergleiche die Zahl mit der am PC und bestätige auf beiden Geräten.");
+        $("sas").textContent = String(n).padStart(6, "0");
+        $("verify").hidden = false; $("match").hidden = false;
+        $("match").onclick = () => { confirmed = true; $("match").hidden = true; finish(); };
+        clearTimeout(me.timer);
+        me.timer = setTimeout(() => stopPair("Zeit abgelaufen. Bitte neu koppeln."), 180000);
+      } else if (msg.step === 4){
+        if (msg.deny) return stopPair("Der PC hat die Verbindung abgelehnt.");
+        grant = msg.grant; finish();
+      }
+    } catch (err) { console.warn(err) }
+  });
+}
+$("scan").onclick = scan;
+$("usecode").onclick = () => pairWithCode($("code").value);
+$("abort").onclick = () => stopPair("Abgebrochen. Erzeuge am PC einen neuen Code.");
+$("other").onclick = () => { cleanup(); showPair(); };
+$("code").oninput = e => { e.target.value = e.target.value.replace(/\D/g,"").slice(0,12).replace(/(\d{4})(?=\d)/g,"$1 "); };
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopScan(); });
 
 /* ---------- Eingaben ---------- */
 // Position im Bild (0..1), schwarze Ränder werden herausgerechnet
@@ -438,7 +586,11 @@ kb.addEventListener("input", e => {
 kb.addEventListener("compositionend", () => kb.dispatchEvent(new Event("input")));
 
 document.addEventListener("click", e => { if (e.target.tagName === "BUTTON") e.target.blur(); });
-connect();
+// Mit der Kamera-App gescannt: Code aus der Adresse nehmen und dort löschen
+if (params.get("c")){
+  history.replaceState(null, "", location.pathname + location.search);
+  pairWithCode(params.get("c"), params.get("b"));
+} else connect();
 </script>
 </body>
 </html>
