@@ -4,28 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>BildFunkv2</title>
+<title>BildFunk V3.1.0</title>
 <style>
+:root{--bg:#0e1621;--panel:#17222f;--key:#223142;--line:#2e4156;--text:#eef3f7;--muted:#93a7ba;--accent:#ffb224;--ink:#1b1200;color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;overflow:hidden;background:#000;color:#f1f5f9;font:15px system-ui,sans-serif;overscroll-behavior:none}
+html,body{height:100%;overflow:hidden;background:#000;color:var(--text);font:15px ui-rounded,"SF Pro Rounded",system-ui,"Segoe UI",sans-serif;overscroll-behavior:none}
 #stage{position:fixed;inset:0;touch-action:none}
 video{width:100%;height:100%;object-fit:contain;pointer-events:none}
-#msg{position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center;padding:24px;background:#0f172a}
-#msg h1{font-size:34px}
-button,select{font:inherit;color:#fff;background:#334155;border:0;border-radius:10px;padding:11px 13px;min-height:44px}
-button.on,button.main{background:#2563eb}
-#fab{position:fixed;top:calc(8px + env(safe-area-inset-top));right:10px;opacity:.6;font-size:20px;z-index:3}
-#bar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:3;background:rgba(15,23,42,.95);border-radius:16px;padding:10px;max-height:70%;overflow:auto;touch-action:pan-y}
-.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:5px 0}
-.row span{width:96px;color:#94a3b8}
-body.multi #stage{top:calc(50px + env(safe-area-inset-top))}
-#tabs{position:fixed;top:calc(6px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:3;display:flex;gap:4px;padding:4px;border-radius:14px;background:rgba(15,23,42,.85);opacity:.75;white-space:nowrap}
-#tabs button{min-height:36px;padding:6px 12px}
-#keys{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;gap:5px;padding:6px;overflow-x:auto;background:#0f172a;touch-action:pan-x}
-#keys button{flex:0 0 auto;min-width:48px}
-#note{color:#fbbf24}
+button{font:inherit;font-weight:550;color:var(--text);background:var(--key);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:44px;transition:transform .08s,background .15s}
+button:active{transform:scale(.95);background:var(--line)}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.on,button.main{background:var(--accent);border-color:var(--accent);color:var(--ink)}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:28px;background:radial-gradient(circle at 50% 36%,#1d2d40,var(--bg) 65%)}
+#msg h1{font-size:44px;letter-spacing:-.02em}
+#status{color:var(--muted);font-size:18px;line-height:1.5;max-width:30ch;min-height:3em}
+#logo{width:200px;height:130px;fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round}
+.wave{animation:wave 1.8s ease-in-out infinite}
+.far{animation-delay:.35s}
+@keyframes wave{0%,100%{opacity:.15}45%{opacity:1}}
+#msg:has(#retry:not([hidden])) .wave{animation:none;opacity:.15}
+#retry{min-width:220px;min-height:52px;border-radius:26px}
+#fab{position:fixed;top:calc(6px + env(safe-area-inset-top));right:10px;opacity:.75;font-size:20px;width:46px;border-radius:50%;padding:0;z-index:3}
+#bar{position:fixed;left:8px;right:8px;margin:auto;max-width:760px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:3;background:rgba(23,34,47,.94);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:22px;padding:4px 16px 12px;max-height:70%;overflow:auto;touch-action:pan-y;box-shadow:0 18px 50px #0009}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.row span{width:80px;color:var(--muted)}
+.row:last-child{border:0}
+@media(max-width:520px){.row span{width:100%}}
+body.multi #stage{top:calc(56px + env(safe-area-inset-top))}
+#tabs{position:fixed;top:calc(6px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:3;display:flex;gap:2px;padding:3px;border-radius:25px;background:var(--panel);border:1px solid var(--line);white-space:nowrap;max-width:calc(100% - 130px);overflow-x:auto}
+#tabs button{min-height:38px;padding:6px 16px;border-radius:20px;border:0}
+#tabs button:not(.on){background:none;color:var(--muted)}
+#keys{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;gap:6px;padding:8px;overflow-x:auto;background:var(--panel);border-top:1px solid var(--line);touch-action:pan-x}
+#keys button{flex:0 0 auto;min-width:52px;box-shadow:0 2px 0 #0007}
 #kb{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;-webkit-user-select:text;user-select:text}
 [hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -33,7 +46,12 @@ body.multi #stage{top:calc(50px + env(safe-area-inset-top))}
 <textarea id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
 
 <div id="msg">
-  <h1>📺 BildFunk</h1>
+  <svg id="logo" viewBox="0 0 200 130" aria-hidden="true">
+    <rect x="68" y="38" width="64" height="46" rx="8"/><path d="M86 100h28M100 84v16"/>
+    <path class="wave" d="M50 42q-13 19 0 38M150 42q13 19 0 38"/>
+    <path class="wave far" d="M29 28q-25 33 0 66M171 28q25 33 0 66"/>
+  </svg>
+  <h1>BildFunk</h1>
   <p id="status">Starte …</p>
   <button id="retry" class="main" hidden>Erneut verbinden</button>
 </div>
@@ -51,13 +69,12 @@ body.multi #stage{top:calc(50px + env(safe-area-inset-top))}
   <button data-key="f11">F11</button><button id="kbclose">⌨ ✕</button>
 </div>
 <div id="bar" hidden>
-  <div class="row"><span>Bildschirme</span>
-    <button data-screens="1">1 Bildschirm</button>
-    <button data-screens="2">2 Bildschirme</button>
-    <button data-screens="3">3 Bildschirme</button>
-    <button data-keys="win,shift,right">Fenster → nächster Bildschirm</button>
+  <div class="row"><span>Anzeige</span>
+    <button data-topo="extend">Erweitern</button>
+    <button data-topo="clone">Duplizieren</button>
+    <button data-topo="internal">Nur PC</button>
+    <button data-keys="win,shift,right">Fenster → anderer Bildschirm</button>
   </div>
-  <div class="row" id="note"></div>
   <div class="row"><span>Finger</span>
     <button data-mode="touch">Touch</button>
     <button data-mode="mouse">Maus</button>
@@ -153,10 +170,7 @@ async function connect(){
   }
   channel = peer.createDataChannel("input");
   channel.onmessage = e => showInfo(JSON.parse(e.data));
-  channel.onopen = () => {
-    $("fab").hidden = false;
-    send({t:"hello", aspect: Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight)});
-  };
+  channel.onopen = () => { $("fab").hidden = false; };
   peer.ontrack = e => {
     const r = e.receiver;
     if ("jitterBufferTarget" in r) r.jitterBufferTarget = 0;
@@ -213,7 +227,7 @@ const send = data => { if (channel && channel.readyState === "open") channel.sen
 function showInfo(info){
   if (info.t !== "info") return;
   const count = info.monitors.length;
-  const tabs = info.monitors.map((m,i) => [i+1, `${i+1} · ${m.virtual ? "Neu" : "PC"}`]);
+  const tabs = info.monitors.map((m,i) => [i+1, `Bildschirm ${i+1}`]);
   if (count > 1) tabs.push([0, "Alle"]);
   $("tabs").replaceChildren(...tabs.map(([n,text]) => {
     const b = document.createElement("button");
@@ -224,8 +238,6 @@ function showInfo(info){
   }));
   $("tabs").hidden = count < 2;
   document.body.classList.toggle("multi", count > 1);
-  document.querySelectorAll("[data-screens]").forEach(b => b.classList.toggle("on", +b.dataset.screens === info.screens));
-  $("note").textContent = info.note || "";
 }
 
 /* ---------- Eingaben ---------- */
@@ -339,10 +351,7 @@ stage.addEventListener("touchmove", e => e.preventDefault(), {passive:false});
 $("fab").onclick = () => { $("bar").hidden = !$("bar").hidden; };
 $("close").onclick = () => { $("bar").hidden = true; };
 document.querySelectorAll("[data-keys]").forEach(b => b.onclick = () => send({t:"keys", keys:b.dataset.keys.split(",")}));
-document.querySelectorAll("[data-screens]").forEach(b => b.onclick = () => {
-  $("note").textContent = "Stelle um …";
-  send({t:"screens", n:+b.dataset.screens});
-});
+document.querySelectorAll("[data-topo]").forEach(b => b.onclick = () => send({t:"topology", mode:b.dataset.topo}));
 const modes = document.querySelectorAll("[data-mode]");
 const mark = () => modes.forEach(b => b.classList.toggle("on", b.dataset.mode === fingerMode));
 modes.forEach(b => b.onclick = () => { fingerMode = b.dataset.mode; fingers.clear(); store.set("finger", fingerMode); mark(); });
